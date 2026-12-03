@@ -151,7 +151,7 @@
 .news-editor-note{grid-column:1/-1;color:#7f8da1;font-size:9px;text-align:center;letter-spacing:.08em;padding:2px}
 @media(max-width:720px){.news-layout{grid-template-columns:1fr;padding:11px}.news-feature{min-height:270px;padding:18px}.news-masthead{padding:15px}.news-modal-box{padding:20px 16px}}
 
-</style></head><body><main class="wrap"><header class="top"><div class="eyebrow">EDYCJA SPECJALNA • 2026</div><h1>FIFA NIGHT</h1><p>Jedna korona. Zero litości.</p></header><div class="rule"></div><section id="home">
+</style></head><body><main class="wrap"><header class="top"><div class="eyebrow">EDYCJA SPECJALNA • 2026</div><h1>FIFA NIGHT</h1><p>Pięciu zawodników. Jedna korona. Zero litości.</p></header><div class="rule"></div><section id="home">
 
 
 <section class="news-section" id="fifa-news">
@@ -344,7 +344,7 @@ function playPlayerWalkout(p){
   overlay.className = 'walkout';
   overlay.style.cssText = 'display:block;background:#000;';
   overlay.innerHTML = `
-    <video class="walkout-video" autoplay muted playsinline webkit-playsinline preload="auto"
+    <video class="walkout-video" autoplay playsinline webkit-playsinline preload="auto"
       style="display:block;width:100%;height:100%;object-fit:contain;background:#000">
       <source src="${videoFile}" type="video/mp4">
       Twoja przeglądarka nie obsługuje odtwarzania wideo.
@@ -371,11 +371,14 @@ function playPlayerWalkout(p){
   };
 
   overlay.querySelector('.walkout-skip').addEventListener('click', finish);
-  overlay.querySelector('.walkout-sound').addEventListener('click', async () => {
+  const soundButton = overlay.querySelector('.walkout-sound');
+  soundButton.addEventListener('click', async () => {
     video.muted = false;
     video.volume = 1;
-    overlay.querySelector('.walkout-sound').textContent = 'DŹWIĘK WŁĄCZONY';
-    try { await video.play(); } catch(e) { /* użytkownik może ponowić odtworzenie */ }
+    soundButton.textContent = 'DŹWIĘK WŁĄCZONY';
+    try { await video.play(); } catch(e) {
+      soundButton.textContent = 'KLIKNIJ, ABY WŁĄCZYĆ DŹWIĘK 🔊';
+    }
   });
   video.addEventListener('ended', finish);
   video.addEventListener('error', () => {
@@ -383,11 +386,21 @@ function playPlayerWalkout(p){
     overlay.querySelector('.walkout-skip').textContent = 'WRÓĆ DO KARTY »';
   });
 
-  // Wyciszony autoplay jest najczęściej dozwolony przez przeglądarki mobilne.
-  video.play().catch(() => {
-    video.controls = true;
-    overlay.querySelector('.walkout-error').style.display = 'block';
-    overlay.querySelector('.walkout-error').textContent = 'Naciśnij PLAY na filmie, aby rozpocząć Walkout.';
+  // Najpierw próbujemy uruchomić walkout z dźwiękiem.
+  // Jeśli przeglądarka blokuje dźwiękowy autoplay, uruchamiamy film bez dźwięku
+  // i pozostawiamy widoczny przycisk do ręcznego włączenia audio.
+  video.muted = false;
+  video.volume = 1;
+  video.play().catch(async () => {
+    video.muted = true;
+    try {
+      await video.play();
+      soundButton.textContent = 'WŁĄCZ DŹWIĘK 🔊';
+    } catch(e) {
+      video.controls = true;
+      overlay.querySelector('.walkout-error').style.display = 'block';
+      overlay.querySelector('.walkout-error').textContent = 'Naciśnij PLAY na filmie, aby rozpocząć Walkout.';
+    }
   });
   return overlay;
 }
