@@ -71,15 +71,12 @@
 
 <section class="mobile-sign-panel" id="mobileSignPanel">
   <h2>Podpisy uczestników</h2>
-  <p>Wybierz numer pola. Wybierz swoje pole — podpis z telefonu pojawi się także na pozostałych urządzeniach.</p>
+  <p>Na telefonie kliknij „ZŁÓŻ PODPIS”. System automatycznie przydzieli Ci jedno wolne pole. Każdy telefon może otrzymać tylko jedno pole.</p>
   <div class="mobile-slot-list" id="mobileSlotList">
-    <button type="button" data-slot="0">PODPIS 1</button>
-    <button type="button" data-slot="1">PODPIS 2</button>
-    <button type="button" data-slot="2">PODPIS 3</button>
-    <button type="button" data-slot="3">PODPIS 4</button>
-    <button type="button" data-slot="4">PODPIS 5</button>
-    <button type="button" data-slot="5">PODPIS 6</button>
+    <button type="button" id="autoSignButton">ZŁÓŻ PODPIS</button>
   </div>
+  <p id="deviceAssignment" style="text-align:center;color:#e5c779;font-size:13px"></p>
+  <div id="slotStatus" style="display:none"></div>
 </section>
 <p id="syncStatus" style="max-width:900px;margin:12px auto;padding:10px 14px;text-align:center;border:1px solid #9a7b3b;border-radius:8px;color:#e5c779;background:#171717">Łączenie ze wspólnym certyfikatem…</p>
 <div class="signature-fullscreen" id="signatureFullscreen" aria-hidden="true">
@@ -154,7 +151,7 @@ saveWinner.addEventListener('click',async()=>{
  if(error||data!==true){alert('Nie udało się zapisać. PIN nieprawidłowy lub błąd połączenia.');return;}
  showWinner(winnerControl.value.trim(),townControl.value.trim()); setAdminMode(false); setSyncStatus('Dane zwycięzcy zapisane i zsynchronizowane.');
 });
-function clearAll(){contexts.forEach(c=>c.clearRect(0,0,1000,180));if(supabaseClient) supabaseClient.from('fifa_night_signatures').delete().eq('room_id',ROOM_ID).then(({error})=>{if(error)setSyncStatus('Błąd czyszczenia podpisów: '+error.message);});}
+async function clearAll(){if(!supabaseClient){alert('Brak połączenia z Supabase.');return;}const pin=window.prompt('PIN administratora — wyczyszczenie podpisów i przypisań telefonów:');if(pin===null)return;const {data,error}=await supabaseClient.rpc('reset_fifa_night_signatures',{p_pin:pin});if(error||data!==true){alert('Nie udało się wyczyścić. Nieprawidłowy PIN lub błąd połączenia.');return;}contexts.forEach(c=>c.clearRect(0,0,1000,180));localStorage.removeItem('fifaNightDeviceId');localStorage.removeItem('fifaNightAssignedSlot');setSyncStatus('Wyczyszczono podpisy i przypisania. Telefony mogą rozpocząć nową rundę podpisów.');location.reload();}
 
 // Wspólna synchronizacja podpisów przez Supabase Realtime.
 async function applyRemoteSignature(slot,dataUrl){
@@ -162,8 +159,8 @@ async function applyRemoteSignature(slot,dataUrl){
  const target=document.querySelectorAll('.sig canvas')[slot];
  const ctx=target.getContext('2d');ctx.clearRect(0,0,target.width,target.height);
  if(dataUrl){const img=new Image();img.onload=()=>ctx.drawImage(img,0,0,target.width,target.height);img.src=dataUrl;}
- const btn=document.querySelectorAll('#mobileSlotList button')[slot];
- if(btn){btn.textContent=dataUrl?'GOTOWE '+(slot+1):'PODPIS '+(slot+1);btn.classList.toggle('active',!!dataUrl);}
+ const status=document.getElementById('slotStatus');
+ if(status){const arr=JSON.parse(status.dataset.slots||'[]');arr[slot]=!!dataUrl;status.dataset.slots=JSON.stringify(arr);status.textContent=arr.map((v,i)=>'Pole '+(i+1)+': '+(v?'podpisane':'wolne')).join(' • ');}
 }
 async function startSharedSync(){
  if(!window.supabase || SUPABASE_URL.startsWith('WSTAW_') || SUPABASE_ANON_KEY.startsWith('WSTAW_')){setSyncStatus('Strona jest w repozytorium. Do uruchomienia wspólnych podpisów trzeba jeszcze podłączyć Supabase — instrukcja w README.');return;}
@@ -185,68 +182,54 @@ async function startSharedSync(){
 }
 startSharedSync();
 
-// Pełnoekranowy podpis na telefonie — osobne wejście dla każdego z sześciu pól.
+// Automatyczne przypisanie jednego pola do jednej przeglądarki/telefonu.
 const mobileCanvas=document.getElementById('mobileSignatureCanvas');
 if(mobileCanvas){
  const overlay=document.getElementById('signatureFullscreen');
  const mobileCtx=mobileCanvas.getContext('2d');
- const slotButtons=[...document.querySelectorAll('#mobileSlotList button')];
  const targetCanvases=[...document.querySelectorAll('.sig canvas')];
- let selectedSlot=0, mobileDrawing=false, hasInk=false;
+ const autoButton=document.getElementById('autoSignButton');
+ const assignmentNote=document.getElementById('deviceAssignment');
+ const slotStatus=document.getElementById('slotStatus');
+ let selectedSlot=null, assignedSlot=null, mobileDrawing=false, hasInk=false;
  mobileCtx.strokeStyle='#111';mobileCtx.lineWidth=5.5;mobileCtx.lineCap='round';mobileCtx.lineJoin='round';
  const title=document.getElementById('signatureTitle');
  const point=e=>{const r=mobileCanvas.getBoundingClientRect();return{x:(e.clientX-r.left)*mobileCanvas.width/r.width,y:(e.clientY-r.top)*mobileCanvas.height/r.height}};
  function clearPad(){mobileCtx.clearRect(0,0,mobileCanvas.width,mobileCanvas.height);hasInk=false}
- function openPad(index){
-   selectedSlot=index;clearPad();
-   title.textContent='PODPIS '+(index+1)+' Z 6';
-   overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');
-   document.body.style.overflow='hidden';
-   // Request native fullscreen where supported; fixed overlay remains the fallback.
-   if(overlay.requestFullscreen){overlay.requestFullscreen().then(()=>{if(screen.orientation && screen.orientation.lock){screen.orientation.lock('landscape').catch(()=>{});}}).catch(()=>{});}
+ function openPad(index){selectedSlot=index;clearPad();title.textContent='PODPIS '+(index+1)+' Z 6';overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';if(overlay.requestFullscreen)overlay.requestFullscreen().then(()=>{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(()=>{});}).catch(()=>{});}
+ function closePad(){overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');document.body.style.overflow='';if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});}
+ const phoneOnly=window.matchMedia('(pointer: coarse)').matches&&window.matchMedia('(max-width: 900px)').matches;
+ if(!phoneOnly){autoButton.disabled=true;autoButton.textContent='PODPISY DOSTĘPNE TYLKO NA TELEFONIE';assignmentNote.textContent='Na komputerze certyfikat jest dostępny wyłącznie do podglądu.';}
+ async function claimDeviceSlot(){
+   if(!phoneOnly||!supabaseClient)return;
+   let deviceId=localStorage.getItem('fifaNightDeviceId');
+   if(!deviceId){deviceId=(crypto.randomUUID?crypto.randomUUID():('dev-'+Date.now()+'-'+Math.random().toString(36).slice(2)));localStorage.setItem('fifaNightDeviceId',deviceId);}
+   autoButton.disabled=true;autoButton.textContent='PRZYDZIELANIE POLA…';
+   const {data,error}=await supabaseClient.rpc('claim_fifa_night_signature_slot',{p_device_id:deviceId});
+   if(error){autoButton.textContent='SPRÓBUJ PONOWNIE';assignmentNote.textContent='Nie udało się przydzielić pola: '+error.message;autoButton.disabled=false;return;}
+   if(data===null){autoButton.textContent='BRAK WOLNYCH PÓL';assignmentNote.textContent='Wszystkie sześć pól jest już zajętych.';return;}
+   assignedSlot=Number(data);localStorage.setItem('fifaNightAssignedSlot',String(assignedSlot));
+   const {data:existing,error:readError}=await supabaseClient.from('fifa_night_signatures').select('slot').eq('room_id',ROOM_ID).eq('slot',assignedSlot).maybeSingle();
+   if(readError){assignmentNote.textContent='Nie udało się sprawdzić podpisu: '+readError.message;return;}
+   if(existing){autoButton.textContent='PODPIS JUŻ ZŁOŻONY';assignmentNote.textContent='Ten telefon ma przypisane pole '+(assignedSlot+1)+'. Podpis został już zapisany.';autoButton.disabled=true;}
+   else{autoButton.textContent='ZŁÓŻ PODPIS — POLE '+(assignedSlot+1);assignmentNote.textContent='Przypisano Ci pole '+(assignedSlot+1)+'. Ten telefon nie może podpisać się ponownie w innym polu.';autoButton.disabled=false;}
  }
- function closePad(){
-   overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');
-   document.body.style.overflow='';
-   if(document.fullscreenElement && document.exitFullscreen){document.exitFullscreen().catch(()=>{});}
- }
- const phoneOnly=window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(max-width: 900px)').matches;
- if(phoneOnly){
-   slotButtons.forEach((button,index)=>button.addEventListener('click',()=>openPad(index)));
- }else{
-   slotButtons.forEach(button=>{button.disabled=true;button.title='Podpis można złożyć wyłącznie na telefonie';});
-   const note=document.createElement('p');
-   note.textContent='Podpisy można składać wyłącznie na telefonie. Na komputerze certyfikat jest dostępny tylko do podglądu.';
-   note.style.cssText='max-width:900px;margin:8px auto;padding:10px 14px;text-align:center;color:#e5c779;font-size:13px';
-   document.getElementById('mobileSlotList').after(note);
- }
- mobileCanvas.addEventListener('pointerdown',e=>{
-   mobileDrawing=true;mobileCanvas.setPointerCapture(e.pointerId);
-   const q=point(e);mobileCtx.beginPath();mobileCtx.moveTo(q.x,q.y);e.preventDefault();
- });
- mobileCanvas.addEventListener('pointermove',e=>{
-   if(!mobileDrawing)return;const q=point(e);mobileCtx.lineTo(q.x,q.y);mobileCtx.stroke();hasInk=true;e.preventDefault();
- });
+ autoButton.addEventListener('click',()=>{if(assignedSlot!==null)openPad(assignedSlot);});
+ if(phoneOnly){const waitForClient=setInterval(()=>{if(supabaseClient){clearInterval(waitForClient);claimDeviceSlot();}},250);setTimeout(()=>clearInterval(waitForClient),15000);}
+ mobileCanvas.addEventListener('pointerdown',e=>{mobileDrawing=true;mobileCanvas.setPointerCapture(e.pointerId);const q=point(e);mobileCtx.beginPath();mobileCtx.moveTo(q.x,q.y);e.preventDefault();});
+ mobileCanvas.addEventListener('pointermove',e=>{if(!mobileDrawing)return;const q=point(e);mobileCtx.lineTo(q.x,q.y);mobileCtx.stroke();hasInk=true;e.preventDefault();});
  ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>mobileCanvas.addEventListener(ev,()=>mobileDrawing=false));
  document.getElementById('mobileClear').addEventListener('click',clearPad);
  document.getElementById('signatureCancel').addEventListener('click',closePad);
  document.getElementById('mobileSave').addEventListener('click',async()=>{
    if(!hasInk){title.textContent='NAJPIERW ZŁÓŻ PODPIS';return;}
-   const target=targetCanvases[selectedSlot],ctx=target.getContext('2d');
-   ctx.clearRect(0,0,target.width,target.height);
-   // Preserve the full signature canvas aspect ratio while fitting it into the certificate frame.
-   const scale=Math.min(target.width/mobileCanvas.width,target.height/mobileCanvas.height);
-   const dw=mobileCanvas.width*scale,dh=mobileCanvas.height*scale;
-   ctx.drawImage(mobileCanvas,(target.width-dw)/2,(target.height-dh)/2,dw,dh);
-   slotButtons[selectedSlot].textContent='GOTOWE '+(selectedSlot+1);
-   slotButtons[selectedSlot].classList.add('active');
-   if(!supabaseClient){setSyncStatus('Podpis jest widoczny tylko lokalnie — administrator musi podłączyć Supabase.');closePad();return;}
-   setSyncStatus('Zapisywanie podpisu '+(selectedSlot+1)+'…');
-   const signatureData=target.toDataURL('image/png');
-   const {error}=await supabaseClient.from('fifa_night_signatures').upsert({room_id:ROOM_ID,slot:selectedSlot,signature_data:signatureData,updated_at:new Date().toISOString()},{onConflict:'room_id,slot'});
-   if(error){setSyncStatus('Nie udało się zapisać podpisu: '+error.message);}else{setSyncStatus('Podpis '+(selectedSlot+1)+' zapisany i udostępniony wszystkim urządzeniom.');}
-   closePad();
+   if(assignedSlot===null||selectedSlot!==assignedSlot)return;
+   const signatureData=mobileCanvas.toDataURL('image/png');
+   setSyncStatus('Zapisywanie podpisu '+(assignedSlot+1)+'…');
+   const {data,error}=await supabaseClient.rpc('save_fifa_night_signature',{p_device_id:localStorage.getItem('fifaNightDeviceId'),p_signature_data:signatureData});
+   if(error||data!==true){setSyncStatus('Nie udało się zapisać podpisu: '+(error?.message||'pole zajęte lub telefon nie ma przypisania'));closePad();return;}
+   autoButton.textContent='PODPIS ZAPISANY — POLE '+(assignedSlot+1);autoButton.disabled=true;
+   setSyncStatus('Podpis zapisany. Ten telefon wykorzystał już swoje jedno pole.');closePad();
  });
 }
-
 </script></body></html>
