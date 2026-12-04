@@ -38,6 +38,15 @@
 .signature-fullscreen-footer{display:flex;gap:10px;padding:12px 0 8px;flex:0 0 auto}
 .signature-fullscreen-footer button{flex:1;min-height:52px;padding:12px 8px;border:0;border-radius:8px;background:#d7b96c;color:#171717;font-size:14px;font-weight:bold}
 .signature-fullscreen-footer .secondary{background:#444;color:#fff}
+@media (orientation:landscape) and (max-height:600px){
+ .signature-fullscreen{padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+ .signature-fullscreen-header{padding:5px 4px}
+ .signature-fullscreen-header strong{font-size:14px}
+ .signature-fullscreen-header span{font-size:11px}
+ .signature-fullscreen-header button{width:36px;height:36px}
+ .signature-fullscreen-footer{padding:6px 0 4px}
+ .signature-fullscreen-footer button{min-height:40px;padding:8px;font-size:13px}
+}
 @media(max-width:700px){
  body{padding:0 8px}
  .toolbar{margin:8px auto;padding:13px}
@@ -74,7 +83,7 @@
   <header class="signature-fullscreen-header">
     <div>
       <strong id="signatureTitle">PODPIS 1 Z 6</strong>
-      <span>Złóż podpis palcem w białym polu</span>
+      <span>Obróć telefon poziomo i złóż podpis palcem w białym polu</span>
     </div>
     <button type="button" id="signatureCancel" aria-label="Zamknij">✕</button>
   </header>
@@ -162,7 +171,7 @@ if(mobileCanvas){
    overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');
    document.body.style.overflow='hidden';
    // Request native fullscreen where supported; fixed overlay remains the fallback.
-   if(overlay.requestFullscreen){overlay.requestFullscreen().catch(()=>{});}
+   if(overlay.requestFullscreen){overlay.requestFullscreen().then(()=>{if(screen.orientation && screen.orientation.lock){screen.orientation.lock('landscape').catch(()=>{});}}).catch(()=>{});}
  }
  function closePad(){
    overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');
