@@ -60,8 +60,11 @@
 <section class="toolbar">
 <h1>FIFA NIGHT — certyfikat EA SPORTS FC 27</h1>
 <p>Wspólny certyfikat FIFA NIGHT. Otwórz link na telefonie, wybierz swoje pole i złóż podpis palcem. Podpisy synchronizują się między telefonami i komputerem.</p>
-<label>Imię i nazwisko zwycięzcy<input id="winnerControl" type="text" maxlength="70" placeholder="Imię i nazwisko zwycięzcy"></label>
-<label>Miejscowość zwycięzcy<input id="townControl" type="text" maxlength="60" placeholder="Miejscowość"></label>
+<label>Imię i nazwisko zwycięzcy<input id="winnerControl" type="text" maxlength="70" placeholder="Imię i nazwisko zwycięzcy" readonly></label>
+<label>Miejscowość zwycięzcy<input id="townControl" type="text" maxlength="60" placeholder="Miejscowość" readonly></label>
+<button type="button" id="adminLogin">EDYTUJ DANE ZWYCIĘZCY (PIN)</button>
+<button type="button" id="saveWinner" class="secondary" style="display:none">ZAPISZ DANE</button>
+<button type="button" id="adminLogout" class="secondary" style="display:none">ZAKOŃCZ EDYCJĘ</button>
 <button type="button" onclick="window.print()">ZAPISZ / DRUKUJ PDF</button>
 <button type="button" class="secondary" onclick="clearAll()">WYCZYŚĆ WSZYSTKIE PODPISY</button>
 </section>
@@ -95,8 +98,8 @@
 </div>
 
 <main class="stage" id="stage">
-<input class="data-entry winner" id="winner" type="text" maxlength="70" aria-label="Imię i nazwisko zwycięzcy">
-<input class="data-entry town" id="town" type="text" maxlength="60" aria-label="Miejscowość zwycięzcy">
+<input class="data-entry winner" id="winner" type="text" maxlength="70" aria-label="Imię i nazwisko zwycięzcy" readonly tabindex="-1">
+<input class="data-entry town" id="town" type="text" maxlength="60" aria-label="Miejscowość zwycięzcy" readonly tabindex="-1">
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -121,8 +124,36 @@ sigBoxes.forEach((b)=>{
  const clear=document.createElement('button');clear.className='clear';clear.type='button';clear.textContent='Wyczyść';clear.onclick=()=>{ctx.clearRect(0,0,cv.width,cv.height);if(supabaseClient) supabaseClient.from('fifa_night_signatures').delete().eq('room_id',ROOM_ID).eq('slot',contexts.indexOf(ctx)).then(()=>{});};wrap.appendChild(clear);
  stage.appendChild(wrap);contexts.push(ctx);
 });
-document.getElementById('winnerControl').addEventListener('input',e=>document.getElementById('winner').value=e.target.value);
-document.getElementById('townControl').addEventListener('input',e=>document.getElementById('town').value=e.target.value);
+// Dane zwycięzcy: edycja wyłącznie po autoryzacji PIN-em przez bezpieczną funkcję Supabase.
+const winnerControl=document.getElementById('winnerControl'), townControl=document.getElementById('townControl');
+const winnerPrint=document.getElementById('winner'), townPrint=document.getElementById('town');
+const adminLogin=document.getElementById('adminLogin'), saveWinner=document.getElementById('saveWinner'), adminLogout=document.getElementById('adminLogout');
+let adminUnlocked=false;
+function showWinner(winner='',town=''){
+ winnerControl.value=winner||''; townControl.value=town||'';
+ winnerPrint.value=winner||''; townPrint.value=town||'';
+}
+function setAdminMode(on){
+ adminUnlocked=!!on; winnerControl.readOnly=!on; townControl.readOnly=!on;
+ adminLogin.style.display=on?'none':''; saveWinner.style.display=on?'':'none'; adminLogout.style.display=on?'':'none';
+ winnerControl.style.opacity=on?'1':'.85'; townControl.style.opacity=on?'1':'.85';
+}
+adminLogin.addEventListener('click',async()=>{
+ const pin=window.prompt('Podaj PIN administratora:'); if(pin===null)return;
+ if(!supabaseClient){alert('Brak połączenia z Supabase.');return;}
+ const {data,error}=await supabaseClient.rpc('set_fifa_night_winner',{p_pin:pin,p_winner:winnerControl.value,p_town:townControl.value,p_validate_only:true});
+ if(error){alert('Nie udało się zweryfikować PIN-u. Sprawdź konfigurację Supabase.');return;}
+ if(data!==true){alert('Nieprawidłowy PIN.');return;}
+ setAdminMode(true); alert('Tryb administratora aktywny.');
+});
+adminLogout.addEventListener('click',()=>setAdminMode(false));
+saveWinner.addEventListener('click',async()=>{
+ if(!adminUnlocked)return;
+ const pin=window.prompt('Potwierdź PIN, aby zapisać dane zwycięzcy:'); if(pin===null)return;
+ const {data,error}=await supabaseClient.rpc('set_fifa_night_winner',{p_pin:pin,p_winner:winnerControl.value.trim(),p_town:townControl.value.trim(),p_validate_only:false});
+ if(error||data!==true){alert('Nie udało się zapisać. PIN nieprawidłowy lub błąd połączenia.');return;}
+ showWinner(winnerControl.value.trim(),townControl.value.trim()); setAdminMode(false); setSyncStatus('Dane zwycięzcy zapisane i zsynchronizowane.');
+});
 function clearAll(){contexts.forEach(c=>c.clearRect(0,0,1000,180));if(supabaseClient) supabaseClient.from('fifa_night_signatures').delete().eq('room_id',ROOM_ID).then(({error})=>{if(error)setSyncStatus('Błąd czyszczenia podpisów: '+error.message);});}
 
 // Wspólna synchronizacja podpisów przez Supabase Realtime.
@@ -141,7 +172,12 @@ async function startSharedSync(){
   const {data,error}=await supabaseClient.from('fifa_night_signatures').select('slot,signature_data').eq('room_id',ROOM_ID);
   if(error)throw error;
   for(const row of (data||[]))await applyRemoteSignature(row.slot,row.signature_data);
-  syncChannel=supabaseClient.channel('fifa-night-'+ROOM_ID).on('postgres_changes',{event:'*',schema:'public',table:'fifa_night_signatures',filter:'room_id=eq.'+ROOM_ID},payload=>{
+  // Read-only public data; only the PIN-protected RPC can change it.
+  const winnerResult=await supabaseClient.from('fifa_night_certificate').select('winner,town').eq('room_id',ROOM_ID).maybeSingle();
+  if(!winnerResult.error && winnerResult.data)showWinner(winnerResult.data.winner,winnerResult.data.town);
+  syncChannel=supabaseClient.channel('fifa-night-'+ROOM_ID)
+   .on('postgres_changes',{event:'*',schema:'public',table:'fifa_night_certificate',filter:'room_id=eq.'+ROOM_ID},payload=>{if(payload.new)showWinner(payload.new.winner,payload.new.town);})
+   .on('postgres_changes',{event:'*',schema:'public',table:'fifa_night_signatures',filter:'room_id=eq.'+ROOM_ID},payload=>{
    if(payload.eventType==='DELETE'){if(payload.old && Number.isInteger(payload.old.slot))applyRemoteSignature(payload.old.slot,null);else for(let i=0;i<6;i++)applyRemoteSignature(i,null);}
    else if(payload.new)applyRemoteSignature(payload.new.slot,payload.new.signature_data);
   }).subscribe(status=>{if(status==='SUBSCRIBED')setSyncStatus('POŁĄCZONO — podpisy synchronizują się na wszystkich urządzeniach.');});
