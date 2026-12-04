@@ -17,9 +17,13 @@
 .data-entry{position:absolute;z-index:2;margin:0;padding:0 8px;border:0;outline:0;background:transparent;color:#171717;text-align:center;font-family:Georgia,'Times New Roman',serif;font-weight:bold;line-height:1;vertical-align:middle}
 .winner{left:35.65%;top:54.58%;width:53.05%;height:3.85%;font-size:clamp(12px,1.55vw,20px)}
 .town{left:49.35%;top:59.22%;width:39.75%;height:3.85%;font-size:clamp(12px,1.5vw,19px)}
-@media print{@page{size:A4 portrait;margin:0}body{background:#fff}.toolbar{display:none!important}
-.stage{width:198mm;height:264mm;margin:16.5mm auto 0;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-.sig .clear{display:none!important}.winner,.town{font-size:12pt!important}}
+@media print{
+ @page{size:A4 portrait;margin:0}
+ html,body{width:210mm!important;height:297mm!important;margin:0!important;padding:0!important;background:#fff!important;overflow:hidden!important}
+ .toolbar,#mobileSignPanel,#signatureDashboard,#syncStatus,.signature-fullscreen{display:none!important}
+ .stage{position:absolute!important;left:6mm!important;top:16.5mm!important;width:198mm!important;height:264mm!important;margin:0!important;aspect-ratio:auto!important;overflow:hidden!important;page-break-before:avoid!important;page-break-after:avoid!important;break-before:avoid-page!important;break-after:avoid-page!important;break-inside:avoid-page!important;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ .sig .clear{display:none!important}.winner,.town{font-size:12pt!important}
+}
 @media(max-width:600px){.stage{margin:8px auto}}
 
 
