@@ -25,6 +25,16 @@
 
 .mobile-sign-panel{display:none;max-width:980px;margin:10px auto;padding:14px;background:#252525;border:1px solid #555;border-radius:12px;color:#fff}
 .mobile-sign-panel h2{margin:0 0 6px;color:#e5c779;font-size:18px}
+#signatureDashboard{max-width:980px;margin:10px auto;padding:14px 16px;background:#202020;border:1px solid #9a7b3b;border-radius:12px;color:#fff}
+#signatureDashboard .dash-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#signatureDashboard .dash-count{font-size:25px;font-weight:800;color:#e5c779}
+#signatureDashboard .dash-slots{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin-top:12px}
+#signatureDashboard .dash-slot{padding:9px 4px;border:1px solid #666;border-radius:7px;text-align:center;font-size:11px;color:#ddd;background:#292929}
+#signatureDashboard .dash-slot.done{border-color:#4caa75;background:#173c2b;color:#b9f1ce}
+#signatureDashboard .dash-progress{height:8px;background:#444;border-radius:20px;overflow:hidden;margin-top:10px}
+#signatureDashboard .dash-progress span{display:block;height:100%;width:0;background:#4caa75;transition:width .2s}
+#signatureDashboard .dash-state{margin:9px 0 0;font-size:13px;color:#ddd}
+@media(max-width:500px){#signatureDashboard .dash-slots{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .mobile-sign-panel p{margin:0 0 12px;color:#ddd;font-size:13px;line-height:1.45}
 .mobile-slot-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .mobile-slot-list button{padding:14px 5px;border:1px solid #b99448;border-radius:8px;background:#3a3a3a;color:#fff;font-weight:bold}
@@ -62,11 +72,11 @@
 <p>Wspólny certyfikat FIFA NIGHT. Otwórz link na telefonie, wybierz swoje pole i złóż podpis palcem. Podpisy synchronizują się między telefonami i komputerem.</p>
 <label>Imię i nazwisko zwycięzcy<input id="winnerControl" type="text" maxlength="70" placeholder="Imię i nazwisko zwycięzcy" readonly></label>
 <label>Miejscowość zwycięzcy<input id="townControl" type="text" maxlength="60" placeholder="Miejscowość" readonly></label>
-<button type="button" id="adminLogin">EDYTUJ DANE ZWYCIĘZCY (PIN)</button>
+<button type="button" id="adminLogin">EDYTUJ DANE / ODBLOKUJ (PIN)</button>
 <button type="button" id="saveWinner" class="secondary" style="display:none">ZAPISZ DANE</button>
 <button type="button" id="adminLogout" class="secondary" style="display:none">ZAKOŃCZ EDYCJĘ</button>
 <button type="button" onclick="window.print()">ZAPISZ / DRUKUJ PDF</button>
-<button type="button" class="secondary" onclick="clearAll()">WYCZYŚĆ WSZYSTKIE PODPISY</button>
+<button type="button" class="secondary" onclick="clearAll()">NOWA RUNDA — WYCZYŚĆ PODPISY I ODBLOKUJ (PIN)</button>
 </section>
 
 <section class="mobile-sign-panel" id="mobileSignPanel">
@@ -77,6 +87,14 @@
   </div>
   <p id="deviceAssignment" style="text-align:center;color:#e5c779;font-size:13px"></p>
   <div id="slotStatus" style="display:none"></div>
+</section>
+<section id="signatureDashboard" aria-live="polite">
+ <div class="dash-head"><strong>STATUS PODPISÓW</strong><span class="dash-count" id="signatureCount">0 / 6</span></div>
+ <div class="dash-progress"><span id="signatureProgress"></span></div>
+ <div class="dash-slots" id="signatureSlots">
+  <div class="dash-slot">POLE 1<br>OCZEKUJE</div><div class="dash-slot">POLE 2<br>OCZEKUJE</div><div class="dash-slot">POLE 3<br>OCZEKUJE</div><div class="dash-slot">POLE 4<br>OCZEKUJE</div><div class="dash-slot">POLE 5<br>OCZEKUJE</div><div class="dash-slot">POLE 6<br>OCZEKUJE</div>
+ </div>
+ <p class="dash-state" id="signatureLockState">Certyfikat otwarty — oczekiwanie na podpisy.</p>
 </section>
 <p id="syncStatus" style="max-width:900px;margin:12px auto;padding:10px 14px;text-align:center;border:1px solid #9a7b3b;border-radius:8px;color:#e5c779;background:#171717">Łączenie ze wspólnym certyfikatem…</p>
 <div class="signature-fullscreen" id="signatureFullscreen" aria-hidden="true">
@@ -153,11 +171,28 @@ saveWinner.addEventListener('click',async()=>{
 });
 async function clearAll(){if(!supabaseClient){alert('Brak połączenia z Supabase.');return;}const pin=window.prompt('PIN administratora — wyczyszczenie podpisów i przypisań telefonów:');if(pin===null)return;const {data,error}=await supabaseClient.rpc('reset_fifa_night_signatures',{p_pin:pin});if(error||data!==true){alert('Nie udało się wyczyścić. Nieprawidłowy PIN lub błąd połączenia.');return;}contexts.forEach(c=>c.clearRect(0,0,1000,180));localStorage.removeItem('fifaNightDeviceId');localStorage.removeItem('fifaNightAssignedSlot');setSyncStatus('Wyczyszczono podpisy i przypisania. Telefony mogą rozpocząć nową rundę podpisów.');location.reload();}
 
+// Wspólny status podpisów i automatyczna blokada po zebraniu kompletu.
+const signedSlots=Array(6).fill(false);
+function renderSignatureDashboard(){
+ const count=signedSlots.filter(Boolean).length;
+ const countEl=document.getElementById('signatureCount');
+ const progress=document.getElementById('signatureProgress');
+ const slots=document.getElementById('signatureSlots');
+ const state=document.getElementById('signatureLockState');
+ if(countEl)countEl.textContent=count+' / 6';
+ if(progress)progress.style.width=(count/6*100)+'%';
+ if(slots)slots.innerHTML=signedSlots.map((done,i)=>`<div class="dash-slot ${done?'done':''}">POLE ${i+1}<br>${done?'PODPISANO':'OCZEKUJE'}</div>`).join('');
+ if(state){state.textContent=count===6?'CERTYFIKAT ZABLOKOWANY — zebrano komplet 6 podpisów. Odblokowanie i rozpoczęcie nowej rundy wymaga PIN-u administratora i wyczyszczenia podpisów.':`Certyfikat otwarty — ${6-count} ${count===5?'podpis':''} ${count===1?'podpis oczekuje':'podpisy oczekują'}.`;state.style.color=count===6?'#b9f1ce':'#ddd';}
+ const autoButton=document.getElementById('autoSignButton');
+ if(autoButton && count===6){autoButton.disabled=true;autoButton.textContent='CERTYFIKAT ZABLOKOWANY — 6/6';}
+}
+renderSignatureDashboard();
 // Wspólna synchronizacja podpisów przez Supabase Realtime.
 async function applyRemoteSignature(slot,dataUrl){
  if(slot<0||slot>=contexts.length)return;
  const target=document.querySelectorAll('.sig canvas')[slot];
  const ctx=target.getContext('2d');ctx.clearRect(0,0,target.width,target.height);
+ signedSlots[slot]=!!dataUrl;renderSignatureDashboard();
  if(dataUrl){const img=new Image();img.onload=()=>ctx.drawImage(img,0,0,target.width,target.height);img.src=dataUrl;}
  const status=document.getElementById('slotStatus');
  if(status){const arr=JSON.parse(status.dataset.slots||'[]');arr[slot]=!!dataUrl;status.dataset.slots=JSON.stringify(arr);status.textContent=arr.map((v,i)=>'Pole '+(i+1)+': '+(v?'podpisane':'wolne')).join(' • ');}
@@ -207,7 +242,7 @@ if(mobileCanvas){
    autoButton.disabled=true;autoButton.textContent='PRZYDZIELANIE POLA…';
    const {data,error}=await supabaseClient.rpc('claim_fifa_night_signature_slot',{p_device_id:deviceId});
    if(error){autoButton.textContent='SPRÓBUJ PONOWNIE';assignmentNote.textContent='Nie udało się przydzielić pola: '+error.message;autoButton.disabled=false;return;}
-   if(data===null){autoButton.textContent='BRAK WOLNYCH PÓL';assignmentNote.textContent='Wszystkie sześć pól jest już zajętych.';return;}
+   if(data===null){autoButton.textContent='BRAK WOLNYCH PÓL';assignmentNote.textContent='Wszystkie sześć pól jest już zajętych. Certyfikat jest zablokowany do nowej rundy uruchomionej przez administratora.';return;}
    assignedSlot=Number(data);localStorage.setItem('fifaNightAssignedSlot',String(assignedSlot));
    const {data:existing,error:readError}=await supabaseClient.from('fifa_night_signatures').select('slot').eq('room_id',ROOM_ID).eq('slot',assignedSlot).maybeSingle();
    if(readError){assignmentNote.textContent='Nie udało się sprawdzić podpisu: '+readError.message;return;}
